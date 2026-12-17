@@ -1,4 +1,5 @@
 ARG VELOCIRAPTOR_VERSION=v0.77.5
+ARG VELOCIRAPTOR_RELEASE=v0.77.5
 
 FROM ubuntu:22.04 AS base
 RUN set -eu; \
@@ -9,14 +10,14 @@ RUN set -eu; \
     rm -rf /var/lib/apt/lists/*
 
 FROM base AS release-download
-ARG VELOCIRAPTOR_VERSION
+ARG VELOCIRAPTOR_RELEASE
 WORKDIR /assets
 COPY release-assets.sha256 /tmp/release-assets.sha256
 RUN set -eu; \
     while read -r checksum filename; do \
       curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
         --connect-timeout 15 --max-time 120 --output "$filename" \
-        "https://github.com/Velocidex/velociraptor/releases/download/${VELOCIRAPTOR_VERSION}/$filename"; \
+        "https://github.com/Velocidex/velociraptor/releases/download/${VELOCIRAPTOR_RELEASE}/$filename"; \
     done < /tmp/release-assets.sha256
 
 FROM scratch AS upstream-assets

@@ -1,37 +1,28 @@
-# Release checklist
+# Release workflow
 
-Docker Hub at [graype28/velociraptor](https://hub.docker.com/r/graype28/velociraptor) is the distribution registry for this project. Use the `graype28` GitHub and Docker Hub accounts for release work. Verify the GitHub account with `gh api user --jq .login` before changing the repo or publishing a release.
+[Publish Velociraptor release](https://github.com/graype28/velociraptor-docker/actions/workflows/release.yml) checks the latest stable [upstream release](https://github.com/Velocidex/velociraptor/releases) every hour. It skips versions that have already been released here.
 
-1. Read the [upstream release](https://github.com/Velocidex/velociraptor/releases). Update the Dockerfile’s version and all four hashes and filenames in `release-assets.sha256` using the published asset digests. Update the Compose default image and README version and compatibility notes.
-2. Build and smoke-test an image for `linux/amd64`. Require a successful build and installer smoke test before publishing a tag.
+1. The build job verifies the upstream SHA-256 checksums, builds for `linux/amd64`, and smoke-tests startup, client packaging, and configuration persistence.
+2. The publication job uses the tested image from that run. It pushes the version tag, moves `latest` to the same registry digest, and updates the checked-in version pins and Docker Hub overview.
+3. The final step publishes the GitHub release only after Docker Hub returns the expected links and description. The GitHub release records the upstream release, exact Docker Hub digest, and tested source commit.
 
-   ```sh
-   version=v0.77.5  # Set this to the version being released.
-   image="graype28/velociraptor:$version"
-   docker build --platform linux/amd64 -t "$image" .
-   ./scripts/smoke-test.sh "$image" "$version"
-   ```
+## Verify or retry
 
-3. Push the new versioned tag after checking whether it already exists. Keep published versioned tags stable and use a new package release tag when rebuilding one. Resolve the published digest from Docker Hub, then point `latest` to that exact image.
+Run the workflow manually on `main` with **verify_only** enabled to build and test the current upstream release without changing Docker Hub, Git tags, or the source branch.
 
-   ```sh
-   docker push "$image"
-   docker buildx imagetools inspect "$image"
-   ```
+```sh
+gh workflow run release.yml --ref main -f verify_only=true
+```
 
-   With `digest` set to the resulting `sha256:...` value:
+If publication fails after the build passed, rerun the failed jobs from that workflow run. It uses the original image artifact, retained for seven days, and can resume a partially published version when the existing tag matches that image. A different image under the same version tag stops publication. The automated workflow advances only stable upstream versions.
 
-   ```sh
-   docker buildx imagetools create --prefer-index=false \
-     --tag graype28/velociraptor:latest \
-     "graype28/velociraptor@$digest"
-   docker buildx imagetools inspect graype28/velociraptor:latest
-   ```
+## Publishing credential
 
-4. Publish a GitHub release pointing to the verified public source. Include the upstream version, supported platform, both Docker Hub tags, exact registry digest, setup changes, and compatibility notes. Link to the corresponding upstream source and release notes.
-5. Update the Docker Hub short description and overview. Read back both tags and confirm that they match the release digest. Confirm the Docker Hub and GitHub release links open the expected pages.
+The `dockerhub-release` GitHub Actions environment is limited to `main`. Its encrypted `DOCKERHUB_TOKEN` secret holds a Docker Hub personal access token with **Read & Write** permission. Set or rotate the token in the environment before it expires. [Docker Hub access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/) · [GitHub environment](https://github.com/graype28/velociraptor-docker/settings/environments)
 
-### Build with pre-downloaded assets
+The publishing job uses the GitHub-provided token for GitHub changes. Only the publishing job receives the Docker Hub secret. The public [Docker Hub overview](https://hub.docker.com/r/graype28/velociraptor) is generated from the repository README with an explicit link to the GitHub source.
+
+## Build with pre-downloaded assets
 
 If the build container cannot reach GitHub over trusted HTTPS, download the four files listed in `release-assets.sha256` from the upstream release on a trusted host. Put them in a separate directory with their original filenames, then pass that directory to BuildKit. The image build checks all four hashes before unpacking either downloaded or staged assets.
 
@@ -39,4 +30,5 @@ If the build container cannot reach GitHub over trusted HTTPS, download the four
 docker build --platform linux/amd64 \
   --build-context upstream-assets=/absolute/path/to/assets \
   -t velociraptor:local .
+./scripts/smoke-test.sh velociraptor:local
 ```

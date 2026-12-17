@@ -1,0 +1,140 @@
+name: Publish Velociraptor release
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Build and smoke-test the latest upstream release without publishing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: velociraptor-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'graype28/velociraptor-docker' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
+      prior: ${{ steps.prepare.outputs.prior }}
+      publish: ${{ steps.prepare.outputs.publish }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the upstream stable release
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          gh api repos/Velocidex/velociraptor/releases/latest > "$RUNNER_TEMP/upstream.json"
+          prior=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          options=()
+          if [[ "$VERIFY_ONLY" == true ]]; then options+=(--verify-only); fi
+          python3 scripts/prepare_release.py "$RUNNER_TEMP/upstream.json" "$prior" "$GITHUB_OUTPUT" "${options[@]}"
+          printf 'prior=%s\n' "$prior" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test the release image
+        if: steps.prepare.outputs.tag != ''
+        env:
+          EXPECTED_VERSION: ${{ steps.prepare.outputs.binary_version }}
+        run: |
+          docker build --platform linux/amd64 --tag velociraptor-release:tested .
+          ./scripts/smoke-test.sh velociraptor-release:tested "$EXPECTED_VERSION"
+
+      - name: Bundle the tested image and source
+        if: steps.prepare.outputs.publish == 'true'
+        run: |
+          bundle="$RUNNER_TEMP/release-bundle"
+          mkdir -p "$bundle/files"
+          cp Dockerfile README.md docker-compose.yaml release-assets.sha256 "$bundle/files/"
+          git add -- Dockerfile README.md docker-compose.yaml release-assets.sha256
+          git write-tree > "$bundle/tree"
+          docker save --output "$bundle/image.tar" velociraptor-release:tested
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: steps.prepare.outputs.publish == 'true'
+        with:
+          name: tested-release
+          path: ${{ runner.temp }}/release-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true' && github.repository == 'graype28/velociraptor-docker' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dockerhub-release
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      PUBLISHED_TAG: ${{ needs.build.outputs.prior }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: tested-release
+          path: ${{ runner.temp }}/release-bundle
+
+      - name: Publish the tested image and sync source
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: bash scripts/publish_image.sh
+
+      - name: Update the Docker Hub description and overview
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        with:
+          username: graype28
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: graype28/velociraptor
+          short-description: "Velociraptor ${{ needs.build.outputs.tag }} DFIR server with packaged Linux, macOS, and Windows clients (linux/amd64)."
+          readme-filepath: ${{ steps.image.outputs.overview }}
+
+      - name: Verify Docker Hub and publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          SOURCE_COMMIT: ${{ steps.image.outputs.source_commit }}
+        run: |
+          overview=$(curl --fail --silent --show-error --retry 3 \
+            'https://hub.docker.com/v2/namespaces/graype28/repositories/velociraptor')
+          jq -e --arg version "$RELEASE_TAG" \
+            --arg release "https://github.com/graype28/velociraptor-docker/releases/tag/$RELEASE_TAG" \
+            '(.description | contains($version)) and (.full_description | contains($release))' \
+            <<< "$overview" >/dev/null
+
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            printf 'Velociraptor %s for Linux AMD64.\n\n' "$RELEASE_TAG"
+            printf '`docker pull graype28/velociraptor:%s`\n\n' "$RELEASE_TAG"
+            printf 'Docker Hub tags `%s` and `latest` resolve to `%s`.\n\n' "$RELEASE_TAG" "$IMAGE_DIGEST"
+            printf 'GitHub Actions verified four upstream asset hashes, startup, client packages, and configuration persistence.\n\n'
+            printf '[Docker Hub](https://hub.docker.com/r/graype28/velociraptor) · [Upstream release](https://github.com/Velocidex/velociraptor/releases/tag/%s)\n' "$RELEASE_TAG"
+          } > "$notes"
+
+          if [[ -n "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")" ]]; then
+            tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
+            [[ "$tag_commit" == "$SOURCE_COMMIT" ]] || { echo "The Git tag points to another source commit." >&2; exit 1; }
+          fi
+
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" != "$RELEASE_TAG" ]]; then
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_COMMIT" \
+              --title "Velociraptor $RELEASE_TAG" --notes-file "$notes" --latest
+          fi
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" == "$SOURCE_COMMIT" ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
+            | jq -e --arg tag "$RELEASE_TAG" --arg digest "$IMAGE_DIGEST" \
+               '.tag_name == $tag and (.body | contains($digest))' >/dev/null
