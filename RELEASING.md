@@ -1,6 +1,6 @@
 # Release workflow
 
-[Publish Velociraptor release](https://github.com/graype28/velociraptor-docker/actions/workflows/release.yml) checks the latest stable [upstream release](https://github.com/Velocidex/velociraptor/releases) every hour. It skips versions that have already been released here.
+[Publish Velociraptor release](https://github.com/graype28/velociraptor-docker/actions/workflows/release.yml) checks the latest stable [upstream release](https://github.com/Velocidex/velociraptor/releases) daily at 12:23 UTC. It skips versions that have already been released here.
 
 1. The build job verifies the upstream SHA-256 checksums, builds for `linux/amd64`, and smoke-tests startup, client packaging, and configuration persistence.
 2. The publication job uses the tested image from that run. It pushes the version tag, moves `latest` to the same registry digest, and updates the checked-in version pins and Docker Hub overview.

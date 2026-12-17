@@ -2,7 +2,7 @@ name: Publish Velociraptor release
 
 on:
   schedule:
-    - cron: '23 * * * *'
+    - cron: '23 12 * * *'
   workflow_dispatch:
     inputs:
       verify_only:
