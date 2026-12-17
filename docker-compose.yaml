@@ -1,21 +1,19 @@
-version: '3.8'
 services:
   velociraptor:
-    container_name: velociraptor
-    build:
-      context: ./
-      dockerfile: Dockerfile
-    #image: wlambert/velociraptor
-    volumes:
-      - ./velociraptor:/velociraptor/:rw
+    image: "${VELOCIRAPTOR_IMAGE:-graype28/velociraptor:v0.77.5}"
+    platform: linux/amd64
     environment:
-      - VELOX_USER=${VELOX_USER}
-      - VELOX_PASSWORD=${VELOX_PASSWORD}
-      - VELOX_ROLE=${VELOX_ROLE}
-      - VELOX_SERVER_URL=${VELOX_SERVER_URL}
-      - VELOX_FRONTEND_HOSTNAME=${VELOX_FRONTEND_HOSTNAME}
+      VELOX_USER: "${VELOX_USER:-admin}"
+      VELOX_PASSWORD: "${VELOX_PASSWORD:?Set VELOX_PASSWORD in .env}"
+      VELOX_ROLE: "${VELOX_ROLE:-administrator}"
+      VELOX_SERVER_URL: "${VELOX_SERVER_URL:-https://localhost:8000/}"
+      VELOX_FRONTEND_HOSTNAME: "${VELOX_FRONTEND_HOSTNAME:-localhost}"
     ports:
-      - "8000:8000"
-      - "8001:8001"
-      - "8889:8889"
+      - "127.0.0.1:8889:8889"
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - velociraptor-data:/velociraptor
     restart: unless-stopped
+
+volumes:
+  velociraptor-data:
