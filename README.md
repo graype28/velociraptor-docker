@@ -53,6 +53,6 @@ docker build --platform linux/amd64 -t velociraptor:local .
 ./scripts/smoke-test.sh velociraptor:local
 ```
 
-The build verifies the four upstream release assets against checked-in SHA-256 hashes. See the [maintainer release checklist](RELEASING.md) for future releases.
+The build verifies the four upstream release assets against checked-in SHA-256 hashes. GitHub Actions checks for new stable versions hourly and tests each candidate before updating Docker Hub and publishing a GitHub release. See the [release workflow guide](RELEASING.md) for verification and token rotation.
 
 Based on [Wes Lambert’s Docker packaging](https://github.com/weslambert/velociraptor-docker). The bundled Velociraptor binaries are from [Velocidex’s v0.77.5 source release](https://github.com/Velocidex/velociraptor/tree/v0.77.5) under the [GNU Affero General Public License v3](https://github.com/Velocidex/velociraptor/blob/v0.77.5/LICENSE). [Velocidex Docker documentation](https://docs.velociraptor.app/docs/deployment/server/docker/)
