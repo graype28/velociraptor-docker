@@ -7,7 +7,7 @@ bundle="${RUNNER_TEMP}/release-bundle"
 version="${RELEASE_TAG:?}"
 previous_release="${PUBLISHED_TAG:?}"
 [[ "$version" =~ ^v[0-9]+(\.[0-9]+){1,2}$ ]]
-[[ "${GITHUB_REPOSITORY:?}" == graype28/velociraptor-docker && "${GITHUB_REF:?}" == refs/heads/main ]]
+[[ "${GITHUB_REPOSITORY:?}" == graype28/velociraptor-docker && "${GITHUB_REF:?}" == refs/heads/master ]]
 
 current_release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
 if [[ "$current_release" != "$previous_release" && "$current_release" != "$version" ]]; then
@@ -20,9 +20,9 @@ git add -- Dockerfile README.md docker-compose.yaml release-assets.sha256
 tree=$(git write-tree)
 [[ "$tree" == "$(cat "$bundle/tree")" ]] || { echo "The source tree differs from the tested build." >&2; exit 1; }
 
-git fetch --quiet origin main
-remote=$(git rev-parse origin/main)
-if [[ "$(git rev-parse 'origin/main^{tree}')" == "$tree" ]]; then
+git fetch --quiet origin master
+remote=$(git rev-parse origin/master)
+if [[ "$(git rev-parse 'origin/master^{tree}')" == "$tree" ]]; then
     source_commit="$remote"
 elif [[ "$remote" == "${GITHUB_SHA:?}" ]]; then
     git -c user.name='github-actions[bot]' \
@@ -30,7 +30,7 @@ elif [[ "$remote" == "${GITHUB_SHA:?}" ]]; then
         commit -m "Prepare Velociraptor $version"
     source_commit=$(git rev-parse HEAD)
 else
-    echo "Main changed during testing. Run the workflow on the new main revision." >&2
+    echo "Master changed during testing. Run the workflow on the new master revision." >&2
     exit 1
 fi
 
@@ -85,7 +85,7 @@ else
 fi
 
 if [[ "$source_commit" != "$remote" ]]; then
-    git push origin "$source_commit:refs/heads/main"
+    git push origin "$source_commit:refs/heads/master"
 fi
 
 if latest_digest=$(hub_digest latest); then
@@ -103,7 +103,7 @@ await_digest "$version" "$digest" >/dev/null
 overview="$RUNNER_TEMP/dockerhub-overview.md"
 {
     printf 'Source and setup are in the [GitHub repository](https://github.com/graype28/velociraptor-docker).\n\n'
-    sed 's#](RELEASING.md)#](https://github.com/graype28/velociraptor-docker/blob/main/RELEASING.md)#g' README.md
+    sed 's#](RELEASING.md)#](https://github.com/graype28/velociraptor-docker/blob/master/RELEASING.md)#g' README.md
 } > "$overview"
 {
     printf 'digest=%s\n' "$digest"

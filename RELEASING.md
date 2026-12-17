@@ -8,17 +8,17 @@
 
 ## Verify or retry
 
-Run the workflow manually on `main` with **verify_only** enabled to build and test the current upstream release without changing Docker Hub, Git tags, or the source branch.
+Run the workflow manually on `master` with **verify_only** enabled to build and test the current upstream release without changing Docker Hub, Git tags, or the source branch.
 
 ```sh
-gh workflow run release.yml --ref main -f verify_only=true
+gh workflow run release.yml --ref master -f verify_only=true
 ```
 
 If publication fails after the build passed, rerun the failed jobs from that workflow run. It uses the original image artifact, retained for seven days, and can resume a partially published version when the existing tag matches that image. A different image under the same version tag stops publication. The automated workflow advances only stable upstream versions.
 
 ## Publishing credential
 
-The `dockerhub-release` GitHub Actions environment is limited to `main`. Its encrypted `DOCKERHUB_TOKEN` secret holds a Docker Hub personal access token with **Read & Write** permission. Set or rotate the token in the environment before it expires. [Docker Hub access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/) · [GitHub environment](https://github.com/graype28/velociraptor-docker/settings/environments)
+The `dockerhub-release` GitHub Actions environment is limited to `master`. Its encrypted `DOCKERHUB_TOKEN` secret holds a Docker Hub personal access token with **Read & Write** permission. Set or rotate the token in the environment before it expires. [Docker Hub access tokens](https://docs.docker.com/security/access-tokens/personal-access-tokens/) · [GitHub environment](https://github.com/graype28/velociraptor-docker/settings/environments)
 
 The publishing job uses the GitHub-provided token for GitHub changes. Only the publishing job receives the Docker Hub secret. The public [Docker Hub overview](https://hub.docker.com/r/graype28/velociraptor) is generated from the repository README with an explicit link to the GitHub source.
 

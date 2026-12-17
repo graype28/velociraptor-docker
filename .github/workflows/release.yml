@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'graype28/velociraptor-docker' && github.ref == 'refs/heads/main'
+    if: github.repository == 'graype28/velociraptor-docker' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -71,7 +71,7 @@ jobs:
 
   publish:
     needs: build
-    if: needs.build.outputs.publish == 'true' && github.repository == 'graype28/velociraptor-docker' && github.ref == 'refs/heads/main'
+    if: needs.build.outputs.publish == 'true' && github.repository == 'graype28/velociraptor-docker' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: dockerhub-release
