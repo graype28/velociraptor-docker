@@ -1,87 +1,58 @@
-# velociraptor-docker
-Run [Velocidex Velociraptor](https://github.com/Velocidex/velociraptor) server with Docker
+# Velociraptor Docker
 
-## Current Version
-This Docker setup is configured to use **Velociraptor v0.74.5** (latest stable release as of August 2025).
+Run a community-maintained [Velociraptor](https://github.com/Velocidex/velociraptor) DFIR server with Docker. This image bundles Linux, macOS, and Windows AMD64 client binaries and generates installers for your server on startup.
 
-## Acknowledgment
-This repository is based on [weslambert/velociraptor-docker](https://github.com/weslambert/velociraptor-docker).
+**Current release: v0.77.5 · Linux AMD64.** Pull the image from [Docker Hub](https://hub.docker.com/r/graype28/velociraptor) and see the [release notes](https://github.com/graype28/velociraptor-docker/releases/tag/v0.77.5) for the exact digest. The `latest` tag points to the current release. Use the versioned tag or digest for deployments you need to reproduce.
 
-## Installation
+## Quick start
 
-- Ensure [docker-compose](https://docs.docker.com/compose/install/) is installed on the host
-- `git clone https://github.com/graype28/velociraptor-docker`
-- `cd velociraptor-docker`
-- Copy the example environment file: `cp .env.example .env`
-- Edit `.env` and change the default credentials and configuration as desired
-- `docker-compose up` (or `docker-compose up -d` for detached)
-- Access the Velociraptor GUI via https://\<hostip\>:8889 
-  - Default u/p is `admin/password` (or whatever you set in `.env`)
-  - This can be changed by running: 
-  
-  `docker exec -it velociraptor ./velociraptor --config server.config.yaml user add user1 user1 --role administrator`
+Install [Docker with the Compose plugin](https://docs.docker.com/compose/install/), then run:
 
-## Features
-
-- **Latest Velociraptor v0.74.5** with all recent security updates and features
-- **Multi-platform client support**: Automatically downloads and packages Linux, macOS, and Windows client binaries
-- **Auto-repacking**: Client binaries are automatically repacked with server configuration
-- **Certificate management**: Automatic SSL certificate rotation
-- **Modern Docker Compose**: Uses compose file version 3.8 for better compatibility
-
-## Notes
-
-- Linux, Mac, and Windows binaries are located in `/velociraptor/clients`, which is mapped to the host in the `./velociraptor` directory
-- Client binaries are automatically repacked based on the server configuration
-- Once started, edit `server.config.yaml` in `/velociraptor`, then run `docker-compose down/up` for the server to reflect changes
-- The container includes all 421+ built-in Velociraptor artifacts
-- Supports all Velociraptor 0.74.5 features including Sigma rule support, enhanced ETW monitoring, and more
-
-## Ports
-
-- `8000`: Frontend (client communication)
-- `8001`: API server (gRPC)
-- `8889`: Web GUI
-
-## Environment Variables
-
-Set these in your `.env` file:
-
-- `VELOX_USER`: Admin username (default: admin)
-- `VELOX_PASSWORD`: Admin password (default: admin)
-- `VELOX_ROLE`: User role (default: administrator)
-- `VELOX_SERVER_URL`: Server URL for clients (default: https://localhost:8000/)
-- `VELOX_FRONTEND_HOSTNAME`: Frontend hostname (default: localhost)
-
-## Docker Hub Image
-
-The Docker image is available on Docker Hub:
-
-### Pull the latest version:
-```bash
-docker pull graype28/velociraptor:latest
+```sh
+git clone https://github.com/graype28/velociraptor-docker.git
+cd velociraptor-docker
+umask 077
+cp .env.example .env
 ```
 
-### Pull a specific version:
-```bash
-docker pull graype28/velociraptor:0.74.5
+Set a strong `VELOX_PASSWORD` in `.env`. Keep that file private. The default username is `admin`. If you plan to enroll remote endpoints, configure their reachable hostname and HTTPS URL before first startup.
+
+```sh
+docker compose up -d --pull missing
+docker compose logs --tail 50 velociraptor
 ```
 
-### Use in docker-compose.yaml:
-Instead of building locally, you can use the pre-built image by uncommenting and modifying the image line:
-```yaml
-services:
-  velociraptor:
-    image: graype28/velociraptor:0.74.5
-    # build:
-    #   context: ./
-    #   dockerfile: Dockerfile
+Once startup has finished, sign in at [https://localhost:8889](https://localhost:8889) with the credentials from `.env`. A fresh setup generates its own certificates. Establish trust for the generated certificate in a lab or use a trusted TLS setup before exposing the service. [Velociraptor server deployment guide](https://docs.velociraptor.app/docs/deployment/server/)
+
+## Configuration and clients
+
+The Compose example binds the GUI (`8889`) and agent frontend (`8000`) to loopback. For remote endpoints, set `VELOX_FRONTEND_HOSTNAME` and `VELOX_SERVER_URL` to the reachable server name and HTTPS URL. Publish the agent port on the intended interface and configure TLS and firewall rules for that interface. The gRPC API (`8001`) stays inside the Docker network in this example. [Velociraptor client deployment guide](https://docs.velociraptor.app/docs/deployment/clients/)
+
+Compose stores the server configuration, keys, datastore, and client packages in the `velociraptor-data` volume at `/velociraptor`. The `VELOX_*` settings bootstrap a new server. Edit the persisted server configuration for later configuration changes.
+
+Copy repacked clients and packages to your host:
+
+```sh
+docker cp "$(docker compose ps -q velociraptor):/velociraptor/clients" ./clients
 ```
 
-## Recent Updates (August 2025)
+The `clients/linux` directory includes DEB and RPM packages. Treat repacked clients as deployment-specific files because they include your server’s connection settings. Use the appropriate installer on a pilot endpoint before expanding a rollout.
 
-- Updated to Velociraptor v0.74.5 (from v0.74.2)
-- Fixed download URLs for latest release format
-- Updated Docker Compose to version 3.8
-- Published Docker image to Docker Hub
-- Verified compatibility with latest Velociraptor features
+## Upgrade or roll back
+
+1. Stop the container and back up the persistent volume, including `server.config.yaml`. Record the current image digest for recovery. For deployments that already use a bind mount, retain the existing mount and ensure its directory is writable by the image’s non-root user.
+2. Read the target release notes, set `VELOCIRAPTOR_IMAGE` in `.env` to the desired versioned tag or digest, then run `docker compose pull && docker compose up -d` using the same persistent data. Check startup logs, GUI sign-in, and an existing test client.
+3. If you need to roll back, pin the prior image digest and follow the upstream recovery guidance. Use your pre-upgrade backup when the previous version requires it. Upgrade installed endpoint clients separately after validating the server.
+
+For `v0.77.5`, verify existing gRPC integrations against the updated certificate checks and review permissions for integrations that modify the filestore. [Upstream release notes](https://github.com/Velocidex/velociraptor/releases/tag/v0.77.5) · [Upstream upgrade guide](https://docs.velociraptor.app/docs/deployment/server/upgrades/)
+
+## Build and maintain
+
+```sh
+docker build --platform linux/amd64 -t velociraptor:local .
+./scripts/smoke-test.sh velociraptor:local
+```
+
+The build verifies the four upstream release assets against checked-in SHA-256 hashes. See the [maintainer release checklist](RELEASING.md) for future releases.
+
+Based on [Wes Lambert’s Docker packaging](https://github.com/weslambert/velociraptor-docker). The bundled Velociraptor binaries are from [Velocidex’s v0.77.5 source release](https://github.com/Velocidex/velociraptor/tree/v0.77.5) under the [GNU Affero General Public License v3](https://github.com/Velocidex/velociraptor/blob/v0.77.5/LICENSE). [Velocidex Docker documentation](https://docs.velociraptor.app/docs/deployment/server/docker/)
