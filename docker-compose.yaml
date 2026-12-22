@@ -1,6 +1,6 @@
 services:
   velociraptor:
-    image: "${VELOCIRAPTOR_IMAGE:-graype28/velociraptor:v0.77.5}"
+    image: "${VELOCIRAPTOR_IMAGE:-graype28/velociraptor:v0.77.6}"
     platform: linux/amd64
     environment:
       VELOX_USER: "${VELOX_USER:-admin}"

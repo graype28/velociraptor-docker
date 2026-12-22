@@ -2,7 +2,7 @@
 
 Run a community-maintained [Velociraptor](https://github.com/Velocidex/velociraptor) DFIR server with Docker. This image bundles Linux, macOS, and Windows AMD64 client binaries and generates installers for your server on startup.
 
-**Current release: v0.77.5 · Linux AMD64.** Pull the image from [Docker Hub](https://hub.docker.com/r/graype28/velociraptor) and see the [release notes](https://github.com/graype28/velociraptor-docker/releases/tag/v0.77.5) for the exact digest. The `latest` tag points to the current release. Use the versioned tag or digest for deployments you need to reproduce.
+**Current release: v0.77.6 · Linux AMD64.** Pull the image from [Docker Hub](https://hub.docker.com/r/graype28/velociraptor) and see the [release notes](https://github.com/graype28/velociraptor-docker/releases/tag/v0.77.6) for the exact digest. The `latest` tag points to the current release. Use the versioned tag or digest for deployments you need to reproduce.
 
 ## Quick start
 
@@ -55,4 +55,4 @@ docker build --platform linux/amd64 -t velociraptor:local .
 
 The build verifies the four upstream release assets against checked-in SHA-256 hashes. GitHub Actions checks for new stable versions daily and tests each candidate before updating Docker Hub and publishing a GitHub release. See the [release workflow guide](RELEASING.md) for verification and token rotation.
 
-Based on [Wes Lambert’s Docker packaging](https://github.com/weslambert/velociraptor-docker). The bundled Velociraptor binaries are from [Velocidex’s v0.77.5 source release](https://github.com/Velocidex/velociraptor/tree/v0.77.5) under the [GNU Affero General Public License v3](https://github.com/Velocidex/velociraptor/blob/v0.77.5/LICENSE). [Velocidex Docker documentation](https://docs.velociraptor.app/docs/deployment/server/docker/)
+Based on [Wes Lambert’s Docker packaging](https://github.com/weslambert/velociraptor-docker). The bundled Velociraptor binaries are from [Velocidex’s v0.77.6 source release](https://github.com/Velocidex/velociraptor/tree/v0.77.6) under the [GNU Affero General Public License v3](https://github.com/Velocidex/velociraptor/blob/v0.77.6/LICENSE). [Velocidex Docker documentation](https://docs.velociraptor.app/docs/deployment/server/docker/)
