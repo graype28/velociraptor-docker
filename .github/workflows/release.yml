@@ -94,47 +94,47 @@ jobs:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: bash scripts/publish_image.sh
 
-      - name: Update the Docker Hub description and overview
-        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
-        with:
-          username: graype28
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-          repository: graype28/velociraptor
-          short-description: "Velociraptor ${{ needs.build.outputs.tag }} DFIR server with packaged Linux, macOS, and Windows clients (linux/amd64)."
-          readme-filepath: ${{ steps.image.outputs.overview }}
-
-      - name: Verify Docker Hub and publish the GitHub release
+      - name: Publish and verify the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
           SOURCE_COMMIT: ${{ steps.image.outputs.source_commit }}
+        run: bash scripts/publish_github_release.sh
+
+      - name: Prepare optional Docker Hub overview
+        id: metadata
+        continue-on-error: true
+        env:
+          DOCKERHUB_METADATA_TOKEN: ${{ secrets.DOCKERHUB_METADATA_TOKEN }}
         run: |
-          overview=$(curl --fail --silent --show-error --retry 3 \
-            'https://hub.docker.com/v2/namespaces/graype28/repositories/velociraptor')
-          jq -e --arg version "$RELEASE_TAG" \
-            --arg release "https://github.com/graype28/velociraptor-docker/releases/tag/$RELEASE_TAG" \
-            '(.description | contains($version)) and (.full_description | contains($release))' \
-            <<< "$overview" >/dev/null
-
-          notes="$RUNNER_TEMP/release-notes.md"
+          if [[ -z "$DOCKERHUB_METADATA_TOKEN" ]]; then
+            echo "::notice::Docker Hub overview sync is disabled. The image and GitHub release are published."
+            exit 0
+          fi
           {
-            printf 'Velociraptor %s for Linux AMD64.\n\n' "$RELEASE_TAG"
-            printf '`docker pull graype28/velociraptor:%s`\n\n' "$RELEASE_TAG"
-            printf 'Docker Hub tags `%s` and `latest` resolve to `%s`.\n\n' "$RELEASE_TAG" "$IMAGE_DIGEST"
-            printf 'GitHub Actions verified four upstream asset hashes, startup, client packages, and configuration persistence.\n\n'
-            printf '[Docker Hub](https://hub.docker.com/r/graype28/velociraptor) · [Upstream release](https://github.com/Velocidex/velociraptor/releases/tag/%s)\n' "$RELEASE_TAG"
-          } > "$notes"
+            printf 'Source and setup are in the [GitHub repository](https://github.com/graype28/velociraptor-docker).\n\n'
+            sed 's#](RELEASING.md)#](https://github.com/graype28/velociraptor-docker/blob/master/RELEASING.md)#g' README.md
+          } > "$RUNNER_TEMP/dockerhub-overview.md"
+          printf 'enabled=true\n' >> "$GITHUB_OUTPUT"
 
-          if [[ -n "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")" ]]; then
-            tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)
-            [[ "$tag_commit" == "$SOURCE_COMMIT" ]] || { echo "The Git tag points to another source commit." >&2; exit 1; }
-          fi
+      - name: Update the Docker Hub description and overview
+        if: steps.metadata.outputs.enabled == 'true'
+        id: overview
+        continue-on-error: true
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
+        with:
+          username: graype28
+          password: ${{ secrets.DOCKERHUB_METADATA_TOKEN }}
+          repository: graype28/velociraptor
+          short-description: "Velociraptor ${{ needs.build.outputs.tag }} DFIR server with packaged Linux, macOS, and Windows clients (linux/amd64)."
+          readme-filepath: ${{ runner.temp }}/dockerhub-overview.md
 
-          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" != "$RELEASE_TAG" ]]; then
-            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --target "$SOURCE_COMMIT" \
-              --title "Velociraptor $RELEASE_TAG" --notes-file "$notes" --latest
-          fi
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" == "$SOURCE_COMMIT" ]]
-          gh api "repos/$GITHUB_REPOSITORY/releases/latest" \
-            | jq -e --arg tag "$RELEASE_TAG" --arg digest "$IMAGE_DIGEST" \
-               '.tag_name == $tag and (.body | contains($digest))' >/dev/null
+      - name: Verify the Docker Hub overview
+        if: steps.overview.outcome == 'success'
+        continue-on-error: true
+        run: |
+          curl --fail --silent --show-error --retry 3 \
+            'https://hub.docker.com/v2/namespaces/graype28/repositories/velociraptor' \
+            | jq -e --arg version "$RELEASE_TAG" \
+                --arg release "https://github.com/graype28/velociraptor-docker/releases/tag/$RELEASE_TAG" \
+                '(.description | contains($version)) and (.full_description | contains($release))' >/dev/null

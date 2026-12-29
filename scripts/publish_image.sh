@@ -100,14 +100,8 @@ fi
 await_digest latest "$digest" >/dev/null
 await_digest "$version" "$digest" >/dev/null
 
-overview="$RUNNER_TEMP/dockerhub-overview.md"
-{
-    printf 'Source and setup are in the [GitHub repository](https://github.com/graype28/velociraptor-docker).\n\n'
-    sed 's#](RELEASING.md)#](https://github.com/graype28/velociraptor-docker/blob/master/RELEASING.md)#g' README.md
-} > "$overview"
 {
     printf 'digest=%s\n' "$digest"
     printf 'source_commit=%s\n' "$source_commit"
-    printf 'overview=%s\n' "$overview"
 } >> "$GITHUB_OUTPUT"
 printf 'Docker Hub confirms %s and latest at %s.\n' "$version" "$digest"
