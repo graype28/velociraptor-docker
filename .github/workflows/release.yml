@@ -9,6 +9,10 @@ on:
         description: Build and smoke-test the latest upstream release without publishing
         type: boolean
         default: true
+      overview_only:
+        description: Sync Docker Hub information for the current published release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.repository == 'graype28/velociraptor-docker' && github.ref == 'refs/heads/master'
+    if: github.repository == 'graype28/velociraptor-docker' && github.ref == 'refs/heads/master' && inputs.overview_only != true
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
@@ -101,40 +105,87 @@ jobs:
           SOURCE_COMMIT: ${{ steps.image.outputs.source_commit }}
         run: bash scripts/publish_github_release.sh
 
-      - name: Prepare optional Docker Hub overview
-        id: metadata
-        continue-on-error: true
+  overview:
+    needs: [build, publish]
+    if: >-
+      ${{
+        !cancelled() && github.repository == 'graype28/velociraptor-docker' &&
+        github.ref == 'refs/heads/master' &&
+        (inputs.overview_only == true || needs.publish.result == 'success' ||
+          (github.event_name == 'schedule' && needs.build.result == 'success' && needs.publish.result == 'skipped'))
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dockerhub-metadata
+    continue-on-error: ${{ inputs.overview_only != true }}
+    env:
+      DOCKERHUB_REPOSITORY_API: https://hub.docker.com/v2/namespaces/graype28/repositories/velociraptor
+    steps:
+      - name: Check the metadata credential
         env:
           DOCKERHUB_METADATA_TOKEN: ${{ secrets.DOCKERHUB_METADATA_TOKEN }}
         run: |
           if [[ -z "$DOCKERHUB_METADATA_TOKEN" ]]; then
-            echo "::notice::Docker Hub overview sync is disabled. The image and GitHub release are published."
+            echo "::error::Set DOCKERHUB_METADATA_TOKEN in the dockerhub-metadata environment."
+            exit 1
+          fi
+
+      - name: Prepare the overview from the current GitHub release
+        id: metadata
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest")
+          tag=$(jq -er '.tag_name | select(test("^v[0-9]+(\\.[0-9]+){1,2}$"))' <<< "$release")
+          digest=$(curl --fail --silent --show-error --retry 3 --max-time 25 "$DOCKERHUB_REPOSITORY_API/tags/$tag" | jq -er '.digest | select(test("^sha256:[a-f0-9]{64}$"))')
+          latest=$(curl --fail --silent --show-error --retry 3 --max-time 25 "$DOCKERHUB_REPOSITORY_API/tags/latest" | jq -er '.digest')
+          if [[ "$latest" != "$digest" ]] || ! jq -e --arg digest "$digest" '.body | contains($digest)' <<< "$release" >/dev/null; then
+            echo "::error::The GitHub release and Docker Hub image tags do not agree."
+            exit 1
+          fi
+
+          readme="$RUNNER_TEMP/release-readme.md"
+          overview="$RUNNER_TEMP/dockerhub-overview.md"
+          short="Velociraptor $tag DFIR server with Linux, macOS, and Windows clients (linux/amd64)."
+          gh api "repos/$GITHUB_REPOSITORY/contents/README.md?ref=$tag" --jq .content | base64 --decode > "$readme"
+          {
+            printf '[Source repository and Compose quick start](https://github.com/graype28/velociraptor-docker) · [Current release and image digest](https://github.com/graype28/velociraptor-docker/releases/latest)\n\n'
+            sed 's#](RELEASING.md)#](https://github.com/graype28/velociraptor-docker/blob/master/RELEASING.md)#g' "$readme"
+          } > "$overview"
+          current=$(curl --fail --silent --show-error --retry 3 --max-time 25 "$DOCKERHUB_REPOSITORY_API")
+          if jq -e --arg short "$short" --rawfile overview "$overview" \
+            '(.description == $short) and ((.full_description | sub("\\s+$"; "")) == ($overview | sub("\\s+$"; "")))' \
+            <<< "$current" >/dev/null; then
+            echo "Docker Hub already matches $tag."
             exit 0
           fi
-          {
-            printf 'Source and setup are in the [GitHub repository](https://github.com/graype28/velociraptor-docker).\n\n'
-            sed 's#](RELEASING.md)#](https://github.com/graype28/velociraptor-docker/blob/master/RELEASING.md)#g' README.md
-          } > "$RUNNER_TEMP/dockerhub-overview.md"
-          printf 'enabled=true\n' >> "$GITHUB_OUTPUT"
+          printf 'update=true\nshort=%s\n' "$short" >> "$GITHUB_OUTPUT"
 
       - name: Update the Docker Hub description and overview
-        if: steps.metadata.outputs.enabled == 'true'
-        id: overview
-        continue-on-error: true
+        if: steps.metadata.outputs.update == 'true'
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
         with:
           username: graype28
           password: ${{ secrets.DOCKERHUB_METADATA_TOKEN }}
           repository: graype28/velociraptor
-          short-description: "Velociraptor ${{ needs.build.outputs.tag }} DFIR server with packaged Linux, macOS, and Windows clients (linux/amd64)."
+          short-description: ${{ steps.metadata.outputs.short }}
           readme-filepath: ${{ runner.temp }}/dockerhub-overview.md
 
       - name: Verify the Docker Hub overview
-        if: steps.overview.outcome == 'success'
-        continue-on-error: true
+        if: steps.metadata.outputs.update == 'true'
+        shell: bash
+        env:
+          EXPECTED_DESCRIPTION: ${{ steps.metadata.outputs.short }}
         run: |
-          curl --fail --silent --show-error --retry 3 \
-            'https://hub.docker.com/v2/namespaces/graype28/repositories/velociraptor' \
-            | jq -e --arg version "$RELEASE_TAG" \
-                --arg release "https://github.com/graype28/velociraptor-docker/releases/tag/$RELEASE_TAG" \
-                '(.description | contains($version)) and (.full_description | contains($release))' >/dev/null
+          for attempt in {1..6}; do
+            if curl --fail --silent --show-error --max-time 15 "$DOCKERHUB_REPOSITORY_API" \
+              | jq -e --arg short "$EXPECTED_DESCRIPTION" --rawfile overview "$RUNNER_TEMP/dockerhub-overview.md" \
+                '(.description == $short) and ((.full_description | sub("\\s+$"; "")) == ($overview | sub("\\s+$"; "")))' >/dev/null; then
+              echo "Docker Hub confirmed the description and overview."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Docker Hub did not confirm the updated description and overview."
+          exit 1
